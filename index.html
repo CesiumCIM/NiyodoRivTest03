@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <title>Cesium Viewer</title>
+
+  <script src="https://cesium.com/downloads/cesiumjs/releases/1.89/Build/Cesium/Cesium.js"></script>
+  <link href="https://cesium.com/downloads/cesiumjs/releases/1.89/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
+
+  <style>
+    html, body, #cesiumContainer {
+      width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden;
+    }
+    #treeContainer {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      width: 260px;
+      max-height: 90%;
+      overflow-y: auto;
+      background: rgba(255, 255, 255, 0.9);
+      padding: 10px;
+      border-radius: 8px;
+      box-shadow: 0 0 10px rgba(0,0,0,0.3);
+      z-index: 100;
+    }
+    .label {
+      background: white;
+      padding: 2px 4px;
+      border-radius: 3px;
+      font-weight: bold;
+      cursor: pointer;
+      user-select: none;
+      margin-left: 6px;
+    }
+
+    /* 巡視点一覧パネル */
+    #inspectionPanel {
+      position: absolute;
+      top: 50px;
+      right: 20px;
+      width: 400px;
+      height: 80%;
+      background: white;
+      border: 1px solid #ccc;
+      padding: 10px;
+      display: none;
+      z-index: 200;
+      overflow-y: auto;
+    }
+
+    #comparisonPanel {
+      position: absolute;
+      top: 50px;
+      right: 440px;
+      width: 600px;
+      background: white;
+      border: 1px solid #ccc;
+      padding: 10px;
+      display: none;
+      z-index: 200;
+    }
+
+    .compare-box {
+      display: flex;
+      gap: 10px;
+    }
+    .compare-box img {
+      width: 280px;
+      border: 1px solid #aaa;
+    }
+
+    /* PDF パネル */
+    #pdfPanel {
+      position: absolute;
+      top: 80px;
+      right: 20px;
+      width: 600px;
+      height: 80%;
+      background: white;
+      border: 1px solid #ccc;
+      padding: 10px;
+      display: none;
+      z-index: 300;
+    }
+    #pdfPanel iframe {
+      width: 100%;
+      height: 90%;
+      border: none;
+    }
+
+    .inspection-block {
+      border-bottom: 1px solid #ddd;
+      padding: 8px 0;
+    }
+    .inspection-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 4px;
+      font-weight: bold;
+    }
+    .inspection-meta-title {
+      font-size: 12px;
+      color: #555;
+      margin-bottom: 2px;
+    }
+    .inspection-line {
+      font-size: 12px;
+      margin-left: 4px;
+    }
+    .detail-button {
+      font-size: 12px;
+      padding: 2px 6px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="cesiumContainer"></div>
+  <div id="treeContainer"></div>
+
+  <!-- 巡視点一覧パネル -->
+  <div id="inspectionPanel">
+    <button id="closeInspection" style="float:right;">✕</button>
+    <h3>巡視点一覧</h3>
+    <div id="inspectionList"></div>
+  </div>
+
+  <!-- 比較表示パネル（既存） -->
+  <div id="comparisonPanel">
+    <button id="closeComparison" style="float:right;">✕</button>
+    <h3 id="comparisonTitle">比較表示</h3>
+    <div id="comparisonContent"></div>
+  </div>
+
+  <!-- PDF ポップアップパネル（用石排水機場用） -->
+  <div id="pdfPanel">
+    <button id="closePdf" style="float:right;">✕</button>
+    <h3 id="pdfTitle"></h3>
+    <iframe id="pdfFrame"></iframe>
+  </div>
+
+  <script>
+    Cesium.Ion.defaultAccessToken =
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiIxNDhiZDUyNC1iYzJlLTRhNWYtOTU4NC1lZjBhZDU1MWM0Y2UiLCJpZCI6MjQ1NzQ4LCJpYXQiOjE3NTk1MTE0NDV9.Xwb2HcZ7MW9rMxeO6TXpIhy8397fJTim3NdRV84w8Vc';
+
+    const viewer = new Cesium.Viewer("cesiumContainer", {
+      terrainProvider: Cesium.createWorldTerrain(),
+      timeline: false,
+      animation: false,
+      infoBox: true
+    });
+
+    /* 巡視データ（change 追加版） */
+    const inspectionData = {
+      "巡視点1": [
+        {
+          date: "2025/12/01",
+          change: "有",
+          comment: "小型船舶が確認できる",
+          img: "https://raw.githubusercontent.com/CesiumCIM/compare-sample2/refs/heads/main/BBB.jpg"
+        },
+        {
+          date: "2025/11/01",
+          change: "無",
+          comment: "変化なし",
+          img: "https://raw.githubusercontent.com/CesiumCIM/compare-sample1/refs/heads/main/AAA.jpg"
+        }
+      ],
+      "巡視点2": [
+        {
+          date: "2025/12/01",
+          change: "無",
+          comment: "変化なし",
+          img: "https://raw.githubusercontent.com/CesiumCIM/compare-sample1/refs/heads/main/AAA.jpg"
+        },
+        {
+          date: "2025/11/01",
+          change: "無",
+          comment: "変化なし",
+          img: "https://raw.githubusercontent.com/CesiumCIM/compare-sample1/refs/heads/main/AAA.jpg"
+        }
+      ],
+      "巡視点3": [
+        {
+          date: "2025/12/01",
+          change: "無",
+          comment: "変化なし",
+          img: "https://raw.githubusercontent.com/CesiumCIM/compare-sample1/refs/heads/main/AAA.jpg"
+        },
+        {
+          date: "2025/11/01",
+          change: "有",
+          comment: "小型船舶が確認できる",
+          img: "https://raw.githubusercontent.com/CesiumCIM/compare-sample2/refs/heads/main/BBB.jpg"
+        }
+      ],
+      "巡視点4": [
+        {
+          date: "2025/12/01",
+          change: "有",
+          comment: "小型船舶が確認できる",
+          img: "https://raw.githubusercontent.com/CesiumCIM/compare-sample2/refs/heads/main/BBB.jpg"
+        },
+        {
+          date: "2025/11/01",
+          change: "無",
+          comment: "変化なし",
+          img: "https://raw.githubusercontent.com/CesiumCIM/compare-sample1/refs/heads/main/AAA.jpg"
+        }
+      ],
+      "巡視点5": [
+        {
+          date: "2025/07/04",
+          change: "無",
+          comment: "下流から上流を望む。",
+          img: "https://raw.githubusercontent.com/CesiumCIM/patrolpoint5-20250704/refs/heads/main/0704.jpg"
+        },
+        {
+          date: "2025/04/04",
+          change: "有",
+          comment: "劣化による破損有り。",
+          img: "https://raw.githubusercontent.com/CesiumCIM/patrolpoint5-20250404/refs/heads/main/0404.jpg"
+        }
+      ]
+    };
+
+    const treeData = [
+      { name: "距離標", id: 4531611, color: Cesium.Color.RED },
+      { name: "堰", id: 4361455, color: Cesium.Color.RED },
+      { name: "水門", id: 4361492, color: Cesium.Color.BLUE },
+      { name: "浄化施設", id: 4361481, color: Cesium.Color.GREEN },
+      { name: "排水機場", id: 4361510, color: Cesium.Color.YELLOW },
+      { name: "樋門", id: 4361528, color: Cesium.Color.PURPLE },
+      { name: "交通量が多い道路", id: 4531601, color: Cesium.Color.PURPLE },
+      { name: "河川利用者が多い箇所", id: 4531603, color: Cesium.Color.PURPLE },
+      { name: "巡視点", id: 4533788, color: Cesium.Color.WHITE }
+    ];
+
+    let patrolDataSource = null;      // 巡視点の GeoJSON DataSource
+    let blinkInterval = null;        // 点滅用 interval
+    let blinkEntity = null;          // 点滅中の entity
+
+    function loadAssetAsPins(assetId, color) {
+      return Cesium.IonResource.fromAssetId(assetId)
+        .then(resource => Cesium.GeoJsonDataSource.load(resource))
+        .then(ds => {
+          viewer.dataSources.add(ds);
+
+          if (assetId === 4531607) {
+            patrolDataSource = ds; // 巡視点
+          }
+
+          const pinBuilder = new Cesium.PinBuilder();
+          const pinImage = pinBuilder.fromColor(color, 20).toDataURL();
+          const time = viewer.clock.currentTime;
+
+          ds.entities.values.forEach(entity => {
+
+            if (assetId === 4531611) {
+              if (entity.position) {
+                const cartesian = entity.position.getValue(time);
+                if (cartesian) {
+                  const c = Cesium.Cartographic.fromCartesian(cartesian);
+                  const ground = viewer.scene.globe.getHeight(c) || 0;
+                  entity.position = Cesium.Cartesian3.fromRadians(c.longitude, c.latitude, ground + 2);
+                }
+              }
+
+              if (entity.polyline && entity.polyline.positions) {
+                const positions = entity.polyline.positions.getValue(time);
+                if (positions) {
+                  const raised = positions.map(p => {
+                    const c = Cesium.Cartographic.fromCartesian(p);
+                    const ground = viewer.scene.globe.getHeight(c) || 0;
+                    return Cesium.Cartesian3.fromRadians(c.longitude, c.latitude, ground + 2);
+                  });
+                  entity.polyline.positions = raised;
+                  entity.polyline.heightReference = Cesium.HeightReference.NONE;
+                }
+              }
+            }
+
+            if (entity.position) {
+              entity.billboard = {
+                image: pinImage,
+                verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+                heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+                disableDepthTestDistance: Number.POSITIVE_INFINITY
+              };
+            }
+
+            if (entity.properties && entity.properties.name) {
+              entity.label = {
+                text: entity.properties.name.getValue(),
+                font: "16px sans-serif",
+                fillColor: Cesium.Color.BLACK,
+                outlineColor: Cesium.Color.WHITE,
+                outlineWidth: 3,
+                style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+                verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+                pixelOffset: new Cesium.Cartesian2(0, -40),
+                heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+                disableDepthTestDistance: Number.POSITIVE_INFINITY
+              };
+            }
+
+          });
+
+          return ds;
+        });
+    }
+
+    /* 巡視点一覧パネル生成 */
+    function openInspectionListPanel() {
+      const panel = document.getElementById("inspectionPanel");
+      const list = document.getElementById("inspectionList");
+
+      panel.style.display = "block";
+      list.innerHTML = "";
+
+      Object.keys(inspectionData).forEach(pointName => {
+        const items = inspectionData[pointName] || [];
+        const block = document.createElement("div");
+        block.className = "inspection-block";
+
+        const header = document.createElement("div");
+        header.className = "inspection-header";
+
+        const titleSpan = document.createElement("span");
+        titleSpan.textContent = pointName;
+
+        const detailBtn = document.createElement("button");
+        detailBtn.className = "detail-button";
+        detailBtn.textContent = "詳細";
+        detailBtn.onclick = () => {
+          openComparison(pointName);
+          startBlink(pointName);
+        };
+
+        header.appendChild(titleSpan);
+        header.appendChild(detailBtn);
+        block.appendChild(header);
+
+        const metaTitle = document.createElement("div");
+        metaTitle.className = "inspection-meta-title";
+        metaTitle.textContent = "更新 / 日時 / 変化 / コメント";
+        block.appendChild(metaTitle);
+
+        if (items.length >= 1) {
+          const prev = items[0];
+          const line1 = document.createElement("div");
+          line1.className = "inspection-line";
+          line1.textContent = `前回：${prev.date}：${prev.change}：${prev.comment}`;
+          block.appendChild(line1);
+        }
+        if (items.length >= 2) {
+          const prev2 = items[1];
+          const line2 = document.createElement("div");
+          line2.className = "inspection-line";
+          line2.textContent = `前々回：${prev2.date}：${prev2.change}：${prev2.comment}`;
+          block.appendChild(line2);
+        }
+
+        list.appendChild(block);
+      });
+    }
+
+    document.getElementById("closeInspection").onclick = () => {
+      document.getElementById("inspectionPanel").style.display = "none";
+    };
+
+    /* 比較表示：詳細ボタンからのみ呼ぶ（日時クリックは廃止） */
+    function openComparison(pointName) {
+      const panel = document.getElementById("comparisonPanel");
+      const content = document.getElementById("comparisonContent");
+      const title = document.getElementById("comparisonTitle");
+
+      panel.style.display = "block";
+      title.textContent = `${pointName} - 比較表示`;
+
+      const items = inspectionData[pointName] || [];
+      if (items.length < 2) {
+        content.innerHTML = "<p>比較できるデータがありません。</p>";
+        return;
+      }
+
+      const current = items[0];   // 前回
+      const previous = items[1];  // 前々回
+
+      content.innerHTML = `
+        <div class="compare-box">
+          <div>
+            <h4>前々回：${previous.date}</h4>
+            <img src="${previous.img}">
+            <p>${previous.change}：${previous.comment}</p>
+          </div>
+          <div>
+            <h4>前回：${current.date}</h4>
+            <img src="${current.img}">
+            <p>${current.change}：${current.comment}</p>
+          </div>
+        </div>
+      `;
+    }
+
+    document.getElementById("closeComparison").onclick = () => {
+      document.getElementById("comparisonPanel").style.display = "none";
+    };
+
+
+/* PNG ポップアップ処理（用石排水機場） */
+function openPdfPopup(title, url) {
+  const panel = document.getElementById("pdfPanel");
+
+  panel.innerHTML = `
+    <button id="closePdf" style="float:right;">✕</button>
+    <h3>${title}</h3>
+    <img src="${url}" style="width:100%; height:auto;">
+  `;
+
+  panel.style.display = "block";
+
+  document.getElementById("closePdf").onclick = () => {
+    panel.style.display = "none";
+  };
+}
+
+    /* 点滅処理 */
+    function stopBlink() {
+      if (blinkInterval) {
+        clearInterval(blinkInterval);
+        blinkInterval = null;
+      }
+      if (blinkEntity && blinkEntity.billboard && blinkEntity.billboard.color) {
+        blinkEntity.billboard.color = Cesium.Color.WHITE.withAlpha(1.0);
+      }
+      blinkEntity = null;
+    }
+
+    function startBlink(pointName) {
+      stopBlink();
+      if (!patrolDataSource) return;
+
+      const entities = patrolDataSource.entities.values;
+      const target = entities.find(e =>
+        e.properties &&
+        e.properties.name &&
+        e.properties.name.getValue() === pointName
+      );
+      if (!target || !target.billboard) return;
+
+      blinkEntity = target;
+      let visible = true;
+      blinkInterval = setInterval(() => {
+        if (!blinkEntity || !blinkEntity.billboard) return;
+        visible = !visible;
+        blinkEntity.billboard.color = Cesium.Color.WHITE.withAlpha(visible ? 1.0 : 0.1);
+      }, 500);
+    }
+
+    function createTree(container, nodes) {
+      nodes.forEach(node => {
+        const div = document.createElement("div");
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+
+        let loaded = null;
+
+        checkbox.addEventListener("change", () => {
+          if (checkbox.checked) {
+            loadAssetAsPins(node.id, node.color).then(ds => {
+              loaded = ds;
+              viewer.zoomTo(ds);
+            });
+          } else {
+            if (loaded) {
+              viewer.dataSources.remove(loaded);
+              loaded = null;
+            }
+          }
+        });
+
+        const label = document.createElement("span");
+        label.className = "label";
+        label.textContent = node.name;
+
+        div.appendChild(checkbox);
+        div.appendChild(label);
+        container.appendChild(div);
+      });
+    }
+
+    const treeContainer = document.getElementById("treeContainer");
+    createTree(treeContainer, treeData);
+
+    /* クリック処理 */
+    const clickHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+
+    clickHandler.setInputAction(function(click) {
+      const picked = viewer.scene.pick(click.position);
+      if (!picked || !picked.id) return;
+
+      const entity = picked.id;
+      const name = entity.properties?.name?.getValue();
+
+      // 巡視点ピン → 一覧パネルを開く
+      if (name && name.startsWith("巡視点")) {
+        openInspectionListPanel();
+        return;
+      }
+
+// 排水機場 → 用石排水機場
+if (name === "用石排水機場") {
+  window.open(
+    "https://www.rimadis.mlit.go.jp/shikoku/shikoku/core/record/actual/structure/273195",
+    "_blank"
+  );
+  return;
+}
+
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
+  </script>
+
+</body>
+</html>
